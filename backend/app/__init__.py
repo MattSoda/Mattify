@@ -1,0 +1,1 @@
+"""Mattify backend application."""

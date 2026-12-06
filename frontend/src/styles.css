@@ -1,0 +1,226 @@
+:root {
+  font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #f8fafc;
+  background: #090d16;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  background:
+    radial-gradient(circle at top right, rgba(16, 185, 129, 0.12), transparent 32rem),
+    #090d16;
+}
+
+button {
+  font: inherit;
+}
+
+.app-shell {
+  min-height: 100vh;
+  padding:
+    calc(var(--tg-viewport-content-safe-area-inset-top, 20px) + 24px)
+    18px
+    calc(var(--tg-viewport-content-safe-area-inset-bottom, 20px) + 84px);
+}
+
+header h1,
+.discovery-card h2 {
+  margin: 4px 0 0;
+}
+
+.eyebrow {
+  margin: 0;
+  color: #94a3b8;
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+
+.discovery-card {
+  margin-top: 28px;
+  min-height: 180px;
+  border: 1px solid rgba(16, 185, 129, 0.24);
+  border-radius: 24px;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(15, 23, 42, 0.75));
+  padding: 24px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.24);
+}
+
+.mic-button {
+  width: 56px;
+  height: 56px;
+  border: 0;
+  border-radius: 50%;
+  color: #052e22;
+  background: #10b981;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 10px 30px rgba(16, 185, 129, 0.34);
+}
+
+.bottom-tabs {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(var(--tg-viewport-content-safe-area-inset-bottom, 12px) + 12px);
+  height: 64px;
+  border: 1px solid rgba(148, 163, 184, 0.12);
+  border-radius: 22px;
+  background: rgba(9, 13, 22, 0.94);
+  backdrop-filter: blur(16px);
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.bottom-tabs button {
+  border: 0;
+  background: transparent;
+  color: #94a3b8;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-size: 0.72rem;
+}
+
+.bottom-tabs button.active {
+  color: #34d399;
+}
+
+.library-section {
+  margin-top: 28px;
+}
+
+.section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.section-heading h2 {
+  margin: 0;
+}
+
+.section-heading button {
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 50%;
+  color: #052e22;
+  background: #10b981;
+  display: grid;
+  place-items: center;
+}
+
+.empty-state {
+  color: #94a3b8;
+}
+
+.playlist-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.playlist-card {
+  min-width: 0;
+}
+
+.playlist-card img,
+.playlist-placeholder {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 16px;
+  object-fit: cover;
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.24), rgba(30, 41, 59, 0.8));
+}
+
+.playlist-card strong {
+  display: block;
+  margin-top: 8px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.persistent-player {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: calc(var(--tg-viewport-content-safe-area-inset-bottom, 12px) + 84px);
+  min-height: 68px;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 18px;
+  background: rgba(15, 23, 42, 0.96);
+  backdrop-filter: blur(16px);
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  z-index: 20;
+}
+
+.player-cover {
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  object-fit: cover;
+}
+
+.player-cover-placeholder {
+  background: linear-gradient(135deg, #10b981, #0f766e);
+}
+
+.player-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.player-meta strong,
+.player-meta span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.player-meta span {
+  color: #94a3b8;
+  font-size: 0.78rem;
+}
+
+.player-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.player-controls button {
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  color: #e2e8f0;
+  background: transparent;
+  display: grid;
+  place-items: center;
+}
+
+.player-controls .player-primary {
+  color: #052e22;
+  background: #10b981;
+}
