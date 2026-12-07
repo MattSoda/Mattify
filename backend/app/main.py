@@ -20,7 +20,6 @@ dispatcher: Dispatcher = create_dispatcher()
 async def lifespan(_: FastAPI):
     try:
         if bot and settings.environment == "production" and settings.bot_webhook_url:
-            await bot.delete_webhook(drop_pending_updates=True)
             await bot.set_webhook(settings.bot_webhook_url)
         yield
     finally:

@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   init,
+  isTMA,
   miniApp,
   viewport,
   retrieveRawInitData,
@@ -11,13 +12,16 @@ import {
 import App from "./App";
 import "./styles.css";
 
-init();
-miniApp.mount();
-miniApp.ready();
-miniApp.setHeaderColor("#090D16");
-viewport.mount();
-viewport.expand();
-const initData = retrieveRawInitData();
+let initData: string | undefined;
+if (isTMA()) {
+  init();
+  miniApp.mount();
+  miniApp.ready();
+  miniApp.setHeaderColor("#090D16");
+  viewport.mount();
+  viewport.expand();
+  initData = retrieveRawInitData();
+}
 
 const queryClient = new QueryClient();
 
