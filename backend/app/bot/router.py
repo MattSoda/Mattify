@@ -23,7 +23,7 @@ async def start(message: Message) -> None:
 
 @router.message(lambda message: message.audio is not None)
 async def forwarded_audio(message: Message) -> None:
-    if message.audio is None:
+    if message.audio is None or message.from_user is None:
         return
     metadata = {
         "title": message.audio.title or message.audio.file_name or "Unknown Track",
@@ -35,6 +35,9 @@ async def forwarded_audio(message: Message) -> None:
         "ingest_track",
         telegram_file_id=message.audio.file_id,
         metadata=metadata,
+        owner_id=message.from_user.id,
+        owner_username=message.from_user.username,
+        owner_first_name=message.from_user.first_name,
     )
     await queue.close()
     await message.answer("Added to the ingestion queue.")

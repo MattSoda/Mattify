@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_telegram_user
 from app.database import get_db
-from app.models import Playlist, PlaylistTrack, Track, User
+from app.models import Playlist, PlaylistTrack, Track, TrackOwner, User
 from app.schemas import (
     AddPlaylistTrack,
     PlaylistCreate,
@@ -155,6 +155,13 @@ async def add_playlist_track(
 
     track = await db.get(Track, track_uuid)
     if track is None:
+        raise HTTPException(status_code=404, detail="Track not found")
+    if await db.scalar(
+        select(TrackOwner.track_id).where(
+            TrackOwner.track_id == track.id,
+            TrackOwner.user_id == user.id,
+        )
+    ) is None:
         raise HTTPException(status_code=404, detail="Track not found")
     existing = await db.execute(
         select(PlaylistTrack).where(

@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.config import get_settings
 from app.database import engine
-from app.models import Track
+from app.models import Track, TrackOwner, User
 
 settings = get_settings()
 
@@ -109,18 +109,26 @@ def normalize_title_artist(title: str, artist: str) -> tuple[str, str]:
 
 
 async def find_cached_track(
-    db: AsyncSession, isrc: str | None, title: str, artist: str
+    db: AsyncSession,
+    isrc: str | None,
+    title: str,
+    artist: str,
+    owner_id: int | None,
 ) -> Track | None:
+    if owner_id is None:
+        return None
+
+    owned_tracks = select(Track).join(TrackOwner).where(TrackOwner.user_id == owner_id)
     if isrc:
-        result = await db.execute(select(Track).where(Track.isrc == isrc))
-        track = result.scalar_one_or_none()
+        result = await db.execute(owned_tracks.where(Track.isrc == isrc).limit(1))
+        track = result.scalars().first()
         if track:
             return track
 
     if title and artist:
         normalized_title, normalized_artist = normalize_title_artist(title, artist)
         result = await db.execute(
-            select(Track).where(
+            owned_tracks.where(
                 Track.title.ilike(f"%{normalized_title}%"),
                 Track.artist.ilike(f"%{normalized_artist}%"),
             )
@@ -170,33 +178,63 @@ async def upload_to_telegram(bot: Bot, track: Track, audio_path: str) -> str:
 async def ingest_track(ctx: dict[str, Any], track_id: str | None = None, url: str | None = None,
                        metadata: dict[str, Any] | None = None,
                        audio_path: str | None = None,
-                       telegram_file_id: str | None = None) -> dict[str, str]:
+                       telegram_file_id: str | None = None,
+                       owner_id: int | None = None,
+                       owner_username: str | None = None,
+                       owner_first_name: str | None = None) -> dict[str, str]:
     bot: Bot | None = ctx.get("bot")
     sessions: async_sessionmaker[AsyncSession] = ctx["sessions"]
     async with sessions() as db:
+        if owner_id is not None and await db.get(User, owner_id) is None:
+            db.add(
+                User(
+                    id=owner_id,
+                    username=owner_username,
+                    first_name=owner_first_name or "",
+                )
+            )
+            await db.flush()
+
         track: Track | None = None
         if track_id:
             track = await db.get(Track, uuid.UUID(track_id))
+            if track is None:
+                raise ValueError(f"Track {track_id} was not found")
+
+        title = (metadata or {}).get("title") or (track.title if track else "")
+        artist = (metadata or {}).get("artist") or (track.artist if track else "")
+        isrc = (metadata or {}).get("isrc") or (track.isrc if track else None)
+
         if track is None:
+            cached = await find_cached_track(
+                db,
+                str(isrc) if isrc else None,
+                str(title),
+                str(artist),
+                owner_id,
+            )
+            if cached and cached.telegram_file_id:
+                return {"track_id": str(cached.id), "status": "ready"}
+            if cached and cached.status == "processing":
+                return {"track_id": str(cached.id), "status": "processing"}
+
             track = Track(
-                title=(metadata or {}).get("title") or "Unknown Track",
-                artist=(metadata or {}).get("artist") or "Unknown Artist",
+                isrc=str(isrc) if isrc else None,
+                title=str(title or "Unknown Track"),
+                artist=str(artist or "Unknown Artist"),
                 status="processing",
             )
             db.add(track)
             await db.flush()
 
-        title = track.title
-        artist = track.artist
-        if metadata:
-            title = metadata.get("title") or title
-            artist = metadata.get("artist") or artist
+        if owner_id is not None:
+            owner_link = await db.get(TrackOwner, (track.id, owner_id))
+            if owner_link is None:
+                db.add(TrackOwner(track_id=track.id, user_id=owner_id))
+                await db.flush()
 
-        cached = await find_cached_track(db, track.isrc, title, artist)
-        if cached and cached.telegram_file_id:
-            cached.status = "ready"
-            await db.commit()
-            return {"track_id": str(cached.id), "status": "ready"}
+        title = str(title or track.title)
+        artist = str(artist or track.artist)
 
         temp_dir = tempfile.TemporaryDirectory()
         source_path = audio_path

@@ -1,4 +1,5 @@
 import io
+import logging
 import uuid
 from typing import Any
 
@@ -12,27 +13,42 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth import get_telegram_user, validate_telegram_init_data
 from app.config import get_settings
 from app.database import get_db
-from app.models import Track, User
+from app.models import Track, TrackOwner, User
 from app.schemas import SearchTrackResponse, TrackStatusResponse
 from app.workers.queue import get_queue
 
 router = APIRouter(prefix="/api/tracks", tags=["tracks"])
+logger = logging.getLogger(__name__)
+
+
+async def user_owns_track(db: AsyncSession, track_id: uuid.UUID, user_id: int) -> bool:
+    owner_id = await db.scalar(
+        select(TrackOwner.user_id).where(
+            TrackOwner.track_id == track_id,
+            TrackOwner.user_id == user_id,
+        )
+    )
+    return owner_id is not None
 
 
 @router.get("/search", response_model=list[SearchTrackResponse])
 async def search_tracks(
     q: str,
     db: AsyncSession = Depends(get_db),  # noqa: B008
-    _: User = Depends(get_telegram_user),  # noqa: B008
+    user: User = Depends(get_telegram_user),  # noqa: B008
 ) -> list[SearchTrackResponse]:
     term = q.strip()
     if not term:
         raise HTTPException(status_code=400, detail="Search query is required")
 
     local_result = await db.execute(
-        select(Track).where(
-            Track.title.ilike(f"%{term}%") | Track.artist.ilike(f"%{term}%")
-        ).limit(20)
+        select(Track)
+        .join(TrackOwner, TrackOwner.track_id == Track.id)
+        .where(
+            TrackOwner.user_id == user.id,
+            Track.title.ilike(f"%{term}%") | Track.artist.ilike(f"%{term}%"),
+        )
+        .limit(20)
     )
     local_tracks = [
         SearchTrackResponse(
@@ -69,8 +85,13 @@ async def search_tracks(
                         duration_sec=item.get("duration"),
                     )
                 )
-    except (httpx.HTTPError, ValueError):
-        pass
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("Deezer metadata search failed", exc_info=exc)
+        if not local_tracks:
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="External music search is temporarily unavailable",
+            ) from exc
 
     deduplicated: dict[tuple[str, str], SearchTrackResponse] = {}
     for track in [*local_tracks, *external_tracks]:
@@ -83,7 +104,7 @@ async def search_tracks(
 async def ingest_track(
     payload: dict[str, Any],
     db: AsyncSession = Depends(get_db),  # noqa: B008
-    _: User = Depends(get_telegram_user),  # noqa: B008
+    user: User = Depends(get_telegram_user),  # noqa: B008
 ) -> TrackStatusResponse:
     url = payload.get("url")
     metadata = payload.get("metadata")
@@ -95,22 +116,38 @@ async def ingest_track(
     artist = str(metadata_dict.get("artist") or "Unknown Artist")
     isrc = metadata_dict.get("isrc")
 
+    cached = None
     if isrc:
-        result = await db.execute(select(Track).where(Track.isrc == str(isrc)))
-        cached = result.scalar_one_or_none()
-        if cached and cached.telegram_file_id:
-            return TrackStatusResponse(track_id=str(cached.id), status="ready")
-
-    if title != "Unknown Track" and artist != "Unknown Artist":
         result = await db.execute(
-            select(Track).where(
+            select(Track)
+            .join(TrackOwner, TrackOwner.track_id == Track.id)
+            .where(TrackOwner.user_id == user.id, Track.isrc == str(isrc))
+            .limit(1)
+        )
+        cached = result.scalars().first()
+
+    if cached is None and title != "Unknown Track" and artist != "Unknown Artist":
+        result = await db.execute(
+            select(Track)
+            .join(TrackOwner, TrackOwner.track_id == Track.id)
+            .where(
+                TrackOwner.user_id == user.id,
                 Track.title.ilike(f"%{title}%"),
                 Track.artist.ilike(f"%{artist}%"),
             )
+            .limit(1)
         )
         cached = result.scalars().first()
-        if cached and cached.telegram_file_id:
-            return TrackStatusResponse(track_id=str(cached.id), status="ready")
+
+    if cached and cached.telegram_file_id:
+        return TrackStatusResponse(track_id=str(cached.id), status="ready")
+    if cached and cached.status == "processing":
+        return TrackStatusResponse(track_id=str(cached.id), status="processing")
+    if not isinstance(url, str):
+        raise HTTPException(
+            status_code=400,
+            detail="No playable audio source was provided. Forward an audio file to the bot.",
+        )
 
     track = Track(
         isrc=str(isrc) if isrc else None,
@@ -121,6 +158,8 @@ async def ingest_track(
         status="processing",
     )
     db.add(track)
+    await db.flush()
+    db.add(TrackOwner(track_id=track.id, user_id=user.id))
     await db.commit()
     await db.refresh(track)
 
@@ -130,6 +169,7 @@ async def ingest_track(
         track_id=str(track.id),
         url=url if isinstance(url, str) else None,
         metadata=metadata_dict,
+        owner_id=user.id,
     )
     await queue.close()
     return TrackStatusResponse(track_id=str(track.id), status="processing")
@@ -152,6 +192,32 @@ async def identify_track(
     return TrackStatusResponse(track_id=str(job.job_id), status="processing")
 
 
+@router.get("/{track_id}/status", response_model=SearchTrackResponse)
+async def get_track_status(
+    track_id: str,
+    db: AsyncSession = Depends(get_db),  # noqa: B008
+    user: User = Depends(get_telegram_user),  # noqa: B008
+) -> SearchTrackResponse:
+    try:
+        track_uuid = uuid.UUID(track_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid track id") from exc
+
+    track = await db.get(Track, track_uuid)
+    if track is None or not await user_owns_track(db, track_uuid, user.id):
+        raise HTTPException(status_code=404, detail="Track not found")
+    return SearchTrackResponse(
+        id=str(track.id),
+        isrc=track.isrc,
+        title=track.title,
+        artist=track.artist,
+        album=track.album,
+        cover_url=track.cover_url,
+        duration_sec=track.duration_sec,
+        status=track.status,
+    )
+
+
 @router.get("/{track_id}/stream")
 async def stream_track(
     track_id: str,
@@ -164,14 +230,14 @@ async def stream_track(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Telegram initData is required",
         )
-    validate_telegram_init_data(init_data, get_settings().bot_token)
+    telegram_user = validate_telegram_init_data(init_data, get_settings().bot_token)
     try:
         track_uuid = uuid.UUID(track_id)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail="Invalid track id") from exc
 
     track = await db.get(Track, track_uuid)
-    if track is None:
+    if track is None or not await user_owns_track(db, track_uuid, telegram_user["id"]):
         raise HTTPException(status_code=404, detail="Track not found")
     if track.status != "ready" or not track.telegram_file_id:
         raise HTTPException(status_code=409, detail=f"Track is {track.status}")

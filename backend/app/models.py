@@ -30,6 +30,7 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
     playlists: Mapped[list["Playlist"]] = relationship(back_populates="owner")
+    track_links: Mapped[list["TrackOwner"]] = relationship(back_populates="owner")
 
 
 class Track(Base):
@@ -38,7 +39,7 @@ class Track(Base):
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
-    isrc: Mapped[str | None] = mapped_column(String, unique=True, nullable=True, index=True)
+    isrc: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
     title: Mapped[str] = mapped_column(String, nullable=False, index=True)
     artist: Mapped[str] = mapped_column(String, nullable=False, index=True)
     album: Mapped[str | None] = mapped_column(String, nullable=True)
@@ -53,6 +54,26 @@ class Track(Base):
     danceability: Mapped[float | None] = mapped_column(Float, nullable=True)
     dna_vector: Mapped[list[float] | None] = mapped_column(Vector(32), nullable=True)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+    owner_links: Mapped[list["TrackOwner"]] = relationship(back_populates="track")
+
+
+class TrackOwner(Base):
+    __tablename__ = "track_owners"
+
+    track_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("tracks.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    user_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+
+    track: Mapped[Track] = relationship(back_populates="owner_links")
+    owner: Mapped[User] = relationship(back_populates="track_links")
 
 
 class Playlist(Base):
